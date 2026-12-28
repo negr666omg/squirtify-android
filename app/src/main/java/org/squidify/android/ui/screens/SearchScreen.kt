@@ -77,6 +77,8 @@ fun SearchScreen(
     var khiAlbums by remember { mutableStateOf<List<KhiAlbumSummary>?>(null) }
     var khiTracks by remember { mutableStateOf<List<KhiTrackSummary>>(emptyList()) }
     var khiTotal by remember { mutableStateOf<Int?>(null) }
+    var khiTrackTotal by remember { mutableStateOf<Int?>(null) }
+    var khiTrackError by remember { mutableStateOf<String?>(null) }
     var khiPage by remember { mutableStateOf(1) }
     var khiLoadingMore by remember { mutableStateOf(false) }
     var khiError by remember { mutableStateOf<String?>(null) }
@@ -98,7 +100,7 @@ fun SearchScreen(
         khiPage = 1
         khiTotal = null
         if (q.isBlank()) {
-            artists = null; albums = null; songs = null; khiAlbums = null; khiTracks = emptyList(); khiError = null
+            artists = null; albums = null; songs = null; khiAlbums = null; khiTracks = emptyList(); khiError = null; khiTrackTotal = null; khiTrackError = null
             return
         }
         searching = true
@@ -120,17 +122,23 @@ fun SearchScreen(
                     khiAlbums = res.items
                     khiTracks = res.tracks
                     khiTotal = res.totalMatches
+                    khiTrackTotal = res.totalTrackMatches
+                    khiTrackError = res.trackError
                     khiError = null
                 } catch (e: Exception) {
                     khiAlbums = emptyList()
                     khiTracks = emptyList()
                     khiTotal = null
+                    khiTrackTotal = null
+                    khiTrackError = null
                     khiError = e.message
                 }
             } else {
                 khiAlbums = null
                 khiTracks = emptyList()
                 khiTotal = null
+                khiTrackTotal = null
+                khiTrackError = null
             }
             searching = false
             graph.settings.addSearchTerm(q)
@@ -154,6 +162,8 @@ fun SearchScreen(
                 khiTracks = existingTracks + res.tracks.filter { candidate -> existingTracks.none { it.url == candidate.url } }
                 khiPage = next
                 khiTotal = res.totalMatches
+                khiTrackTotal = res.totalTrackMatches
+                khiTrackError = res.trackError
             } catch (e: Exception) {
                 khiError = e.message
             } finally {
@@ -268,7 +278,9 @@ fun SearchScreen(
                     khiAlbums == null -> item { LoadingShelf(height = 80.dp) }
                     khiAlbums!!.isEmpty() && khiTracks.isEmpty() -> item {
                         Text(
-                            text = khiError?.let { "KHInsider unavailable: $it" } ?: "No matching albums or tracks",
+                            text = khiError?.let { "KHInsider unavailable: $it" }
+                                ?: khiTrackError?.let { "KHInsider song search unavailable: $it" }
+                                ?: "No matching albums or tracks",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -306,7 +318,7 @@ fun SearchScreen(
                 item {
                     SectionHeader(
                         title = "KHInsider tracks",
-                        actionLabel = "${khiTracks.size} tracks",
+                        actionLabel = "${khiTrackTotal ?: khiTracks.size} tracks",
                         onAction = null,
                     )
                 }
@@ -329,6 +341,17 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (settings.khiEnabled && source != SearchSource.SQUIDIFY && khiTracks.isEmpty() && khiTrackError != null) {
+                item {
+                    Text(
+                        text = "KHInsider song search unavailable: " + khiTrackError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
                 }
             }
 
