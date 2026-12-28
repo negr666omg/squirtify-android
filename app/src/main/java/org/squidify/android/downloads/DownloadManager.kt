@@ -601,7 +601,12 @@ class DownloadManager(
 
             var startByte = if (part.exists()) part.length() else 0L
             if (startByte > 0) AppLog.d(TAG, "Resuming '${job.title}' from byte $startByte")
-            val rb = Request.Builder().url(url).header("Accept", "*/*")
+            val rb = Request.Builder()
+                .url(url)
+                .header("Accept", "*/*")
+            if (job.source == DownloadSource.KHINSIDER) {
+                rb.header("Referer", "https://downloads.khinsider.com/")
+            }
             if (startByte > 0) rb.header("Range", "bytes=$startByte-")
             val call = http.newBuilder()
                 .readTimeout(0, TimeUnit.MILLISECONDS)
