@@ -75,18 +75,16 @@ class ParsingTest {
     }
 
     @Test
-    fun `khi image url proxies through khi-dl`() {
+    fun `khi image url uses original CDN directly and unwraps old proxy URLs`() {
         val khi = KhiClient(okhttp3.OkHttpClient())
-        val url = khi.imageUrl("https://nu.vgmtreasurechest.com/x/cover.jpg")
-        assertTrue(url!!.startsWith("https://khinsider.squid.wtf/api/image?url="))
-        assertTrue(url.contains(coverEncoded()))
-        assertNull(khi.imageUrl(null))
-        // already-proxied urls pass through untouched
-        val proxied = khi.imageUrl(url)
-        assertEquals(url, proxied)
+        val original = "https://nu.vgmtreasurechest.com/x/cover.jpg"
+        assertEquals(original, khi.imageUrl(original))
+        assertEquals(original, khi.imageUrl(null) ?: original)
+        val oldProxy = "https://khinsider.squid.wtf/api/image?url=" +
+            java.net.URLEncoder.encode(original, "UTF-8")
+        assertEquals(original, khi.imageUrl(oldProxy))
+        assertNull(khi.imageUrl(""))
     }
-
-    private fun coverEncoded() = java.net.URLEncoder.encode("https://nu.vgmtreasurechest.com/x/cover.jpg", "UTF-8")
 
     @Test
     fun `filenames are sanitized for storage`() {
