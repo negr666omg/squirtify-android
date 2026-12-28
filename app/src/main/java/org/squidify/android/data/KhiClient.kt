@@ -1,15 +1,21 @@
 package org.squidify.android.data
 
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.squidify.android.util.AppLog
+import java.net.URI
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
-/** Client for the khinsider.squid.wtf (KHI-DL) companion API. */
+/**
+ * KHInsider client. The original archive is the primary source; the former
+ * khinsider.squid.wtf JSON API remains a compatibility fallback.
+ */
 class KhiClient(
     private val http: OkHttpClient,
     val baseUrl: String = DEFAULT_BASE,
@@ -21,51 +27,148 @@ class KhiClient(
     }
 
     private val albumCache = ConcurrentHashMap<String, KhiAlbum>()
-    private val resolveCache = ConcurrentHashMap<String, KhiResolve>()
+    private data class CachedResolve(val value: KhiResolve, val fetchedAt: Long)
+    private val resolveCache = ConcurrentHashMap<String, CachedResolve>()
 
-    private suspend fun getString(path: String, query: String): String =
+    private fun enc(value: String): String =
+        java.net.URLEncoder.encode(value, Charsets.UTF_8.name())
+
+    private fun normalizeArchiveUrl(value: String): String {
+        val uri = URI(value)
+        val path = uri.rawPath?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("Invalid KHInsider URL: missing path")
+        val query = uri.rawQuery?.let { "?$it" } ?: ""
+        return KhiHtmlParser.ORIGINAL_BASE + path + query
+    }
+
+    private suspend fun getHtml(url: String, referer: String = KhiHtmlParser.ORIGINAL_BASE): String =
         withContext(Dispatchers.IO) {
-            val req = Request.Builder()
-                .url("$baseUrl$path?$query")
-                .header("Accept", "application/json")
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", BROWSER_USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Referer", referer)
                 .build()
-            http.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) {
-                    AppLog.e("KHI", "$path → HTTP ${r.code}")
-                    throw IllegalStateException("HTTP ${r.code}")
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("Original KHInsider returned HTTP " + response.code)
                 }
-                r.body!!.string()
+                response.body?.string()
+                    ?: throw IllegalStateException("Original KHInsider returned an empty page")
             }
         }
 
-    private fun enc(v: String) = java.net.URLEncoder.encode(v, "UTF-8")
+    private suspend fun getJson(path: String, query: String): String =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(baseUrl.trimEnd('/') + path + "?" + query)
+                .header("Accept", "application/json")
+                .header("User-Agent", BROWSER_USER_AGENT)
+                .build()
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IllegalStateException("KHI-DL " + path + " returned HTTP " + response.code)
+                }
+                response.body?.string()
+                    ?: throw IllegalStateException("KHI-DL returned an empty response")
+            }
+        }
 
-    suspend fun searchAlbums(q: String, page: Int = 1): KhiSearch {
-        val body = getString("/api/search", "q=${enc(q)}&page=$page")
-        return json.decodeFromString(KhiSearch.serializer(), body)
+    private fun combineFailures(operation: String, original: Throwable, fallback: Throwable): Nothing {
+        AppLog.e("KHI", operation + ": original archive failed: " + original.message, original)
+        AppLog.e("KHI", operation + ": companion API fallback failed: " + fallback.message, fallback)
+        throw IllegalStateException(
+            operation + " failed. Original archive: " + (original.message ?: original.javaClass.simpleName) +
+                ". Companion API: " + (fallback.message ?: fallback.javaClass.simpleName),
+            original,
+        )
+    }
+
+    suspend fun searchAlbums(query: String, page: Int = 1): KhiSearch {
+        require(query.isNotBlank()) { "Search query is empty" }
+        val safePage = page.coerceAtLeast(1)
+        val url = KhiHtmlParser.ORIGINAL_BASE + "/search?search=" + enc(query) + "&page=" + safePage
+        return try {
+            KhiHtmlParser.parseSearch(getHtml(url), url)
+        } catch (originalError: Exception) {
+            AppLog.w("KHI", "Original archive search failed; trying companion API: " + originalError.message)
+            try {
+                val body = getJson("/api/search", "q=" + enc(query) + "&page=" + safePage)
+                json.decodeFromString(KhiSearch.serializer(), body)
+            } catch (fallbackError: Exception) {
+                combineFailures("KHInsider search", originalError, fallbackError)
+            }
+        }
     }
 
     suspend fun album(url: String): KhiAlbum {
-        albumCache[url]?.let { return it }
-        val body = getString("/api/album", "url=${enc(url)}")
-        val album = json.decodeFromString(KhiAlbum.serializer(), body)
-        albumCache[url] = album
+        val archiveUrl = normalizeArchiveUrl(url)
+        albumCache[archiveUrl]?.let { return it }
+        val album = try {
+            KhiHtmlParser.parseAlbum(getHtml(archiveUrl), archiveUrl)
+        } catch (originalError: Exception) {
+            AppLog.w("KHI", "Original archive album page failed; trying companion API: " + originalError.message)
+            try {
+                val body = getJson("/api/album", "url=" + enc(archiveUrl))
+                json.decodeFromString(KhiAlbum.serializer(), body)
+            } catch (fallbackError: Exception) {
+                combineFailures("KHInsider album", originalError, fallbackError)
+            }
+        }
+        albumCache[archiveUrl] = album
         return album
     }
 
     suspend fun resolve(trackUrl: String): KhiResolve {
-        resolveCache[trackUrl]?.let { return it }
-        val body = getString("/api/resolve", "url=${enc(trackUrl)}")
-        val res = json.decodeFromString(KhiResolve.serializer(), body)
-        resolveCache[trackUrl] = res
-        return res
+        val archiveUrl = normalizeArchiveUrl(trackUrl)
+        val directExtension = runCatching { URI(archiveUrl).path.substringAfterLast('.', "").lowercase() }.getOrNull()
+        if (directExtension == "mp3" || directExtension == "flac") {
+            return KhiResolve(
+                mp3 = archiveUrl.takeIf { directExtension == "mp3" },
+                flac = archiveUrl.takeIf { directExtension == "flac" },
+                directUrl = archiveUrl,
+                type = directExtension,
+            )
+        }
+
+        val now = System.currentTimeMillis()
+        resolveCache[archiveUrl]?.let { cached ->
+            if (now - cached.fetchedAt < RESOLVE_CACHE_TTL_MS) return cached.value
+            resolveCache.remove(archiveUrl, cached)
+        }
+
+        val resolved = try {
+            KhiHtmlParser.parseTrack(getHtml(archiveUrl), archiveUrl)
+        } catch (originalError: Exception) {
+            AppLog.w("KHI", "Original archive track page failed; trying companion API: " + originalError.message)
+            try {
+                val body = getJson("/api/resolve", "url=" + enc(archiveUrl))
+                json.decodeFromString(KhiResolve.serializer(), body)
+            } catch (fallbackError: Exception) {
+                combineFailures("KHInsider track resolve", originalError, fallbackError)
+            }
+        }
+
+        if (resolved.urlFor("mp3") == null && resolved.urlFor("flac") == null && resolved.directUrl == null) {
+            throw IllegalStateException("KHInsider did not return a playable MP3 or FLAC URL.")
+        }
+        resolveCache[archiveUrl] = CachedResolve(resolved, now)
+        return resolved
     }
 
-    /** Proxy URL for cover art / thumbnails served through KHI-DL. */
+    /** Return original image URLs; unwrap links created by the retired image proxy. */
     fun imageUrl(coverUrl: String?): String? {
         if (coverUrl.isNullOrBlank()) return null
-        if (coverUrl.startsWith("$baseUrl/api/image")) return coverUrl
-        return "$baseUrl/api/image?url=${enc(coverUrl)}"
+        if (coverUrl.startsWith(baseUrl.trimEnd('/') + "/api/image")) {
+            val wrapped = Uri.parse(coverUrl).getQueryParameter("url")
+            if (!wrapped.isNullOrBlank()) return wrapped
+        }
+        return try {
+            URL(URL(KhiHtmlParser.ORIGINAL_BASE + "/"), coverUrl).toString()
+        } catch (_: Exception) {
+            coverUrl
+        }
     }
 
     fun clearCaches() {
@@ -75,5 +178,8 @@ class KhiClient(
 
     companion object {
         const val DEFAULT_BASE = "https://khinsider.squid.wtf"
+        private const val RESOLVE_CACHE_TTL_MS = 3 * 60 * 1000L
+        private const val BROWSER_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     }
 }
