@@ -17,8 +17,9 @@ internal object KhiHtmlParser {
     private val durationPattern = Regex("\\b(?:\\d{1,2}:)?\\d{1,2}:\\d{2}\\b")
     private val sizePattern = Regex("\\b\\d+(?:[.,]\\d+)?\\s*(?:B|KB|MB|GB)\\b", RegexOption.IGNORE_CASE)
     private val albumCountPattern = Regex("Found\\s+(\\d+)\\s+matching\\s+albums?", RegexOption.IGNORE_CASE)
+    private val songCountPattern = Regex("Found\\s+(\\d+)\\s+matching\\s+songs?", RegexOption.IGNORE_CASE)
 
-    fun parseSearch(html: String, pageUrl: String): KhiSearch {
+    fun parseSearch(html: String, pageUrl: String, type: String = "album"): KhiSearch {
         val doc = Jsoup.parse(html, pageUrl)
         ensureNotChallenge(doc)
         val content = doc.selectFirst("#pageContent") ?: doc.body()
@@ -78,7 +79,7 @@ internal object KhiHtmlParser {
         if (albums.isEmpty() && tracks.isEmpty()) {
             val lower = pageText.lowercase()
             val empty = listOf(
-                "no matching albums", "no results found", "no albums found",
+                "no matching albums", "no matching songs", "no results found", "no albums found",
                 "search term is too short", "please enter a search term",
             ).any { lower.contains(it) }
             if (empty) return KhiSearch()
@@ -90,9 +91,12 @@ internal object KhiHtmlParser {
 
         return KhiSearch(
             items = albums.values.toList(),
-            totalMatches = albumCountPattern.find(pageText)?.groupValues?.getOrNull(1)?.toIntOrNull()
-                ?: albums.size,
+            totalMatches = (if (type.equals("song", ignoreCase = true)) songCountPattern else albumCountPattern)
+                .find(pageText)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: if (type.equals("song", ignoreCase = true)) tracks.size else albums.size,
             tracks = tracks.values.toList(),
+            totalTrackMatches = songCountPattern.find(pageText)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: tracks.size.takeIf { it > 0 },
         )
     }
 
