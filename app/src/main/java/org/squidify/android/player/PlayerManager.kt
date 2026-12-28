@@ -564,8 +564,12 @@ class PlayerManager(
                 if (songs.any { it.source == org.squidify.android.data.DownloadSource.KHINSIDER && it.khiDirectUrl == null }) {
                     prepared = try {
                         resolveKhiQueue(songs)
-                    } catch (_: Exception) {
-                        songs
+                    } catch (error: Exception) {
+                        if (gen != playGeneration) return@launch
+                        AppLog.e(TAG, "KHInsider queue resolution failed: ${error.message}", error)
+                        _isBuffering.value = false
+                        _stalled.value = false
+                        return@launch
                     }
                     if (gen != playGeneration) return@launch
                 }
@@ -1189,7 +1193,8 @@ class PlayerManager(
                     Triple(local, song.coverUrl, null)
                 } else {
                     val direct = song.khiDirectUrl
-                    Triple(Uri.parse(direct ?: song.khiTrackUrl ?: ""), song.coverUrl, "khi-${song.id.hashCode()}")
+                        ?: throw IllegalStateException("KHInsider track has no resolved audio URL: ${song.title}")
+                    Triple(Uri.parse(direct), song.coverUrl, "khi-${song.id.hashCode()}")
                 }
             }
         }
@@ -1208,14 +1213,23 @@ class PlayerManager(
     }
 
     private suspend fun resolveKhi(song: PlayerSong): PlayerSong {
-        val url = song.khiTrackUrl ?: return song
+        val url = song.khiTrackUrl
+            ?: throw IllegalStateException("KHInsider track page URL is missing: ${song.title}")
+        if (downloads.downloadedUriForKhi(url) != null) return song
+
         val res = khi.resolve(url)
         val format = when (settings.state().value.khiQuality) {
             KhiQuality.FLAC -> "flac"
             KhiQuality.MP3 -> "mp3"
             KhiQuality.BEST -> if (res.flac != null) "flac" else "mp3"
         }
-        return song.copy(khiDirectUrl = res.urlFor(format))
+        val direct = res.urlFor(format)
+            ?: throw IllegalStateException("KHInsider did not provide ${format.uppercase()} or a fallback URL for ${song.title}")
+        val parsed = Uri.parse(direct)
+        if (parsed.scheme != "https" && parsed.scheme != "http") {
+            throw IllegalStateException("KHInsider returned a non-HTTP audio URL for ${song.title}")
+        }
+        return song.copy(khiDirectUrl = direct)
     }
 
     /** Resolve all KHI tracks before starting playback (parallel, bounded). */
