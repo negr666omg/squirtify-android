@@ -4,7 +4,6 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.squidify.android.util.AppLog
@@ -110,7 +109,7 @@ class KhiClient(
         } catch (originalError: Exception) {
             AppLog.w("KHI", "Original archive album page failed; trying companion API: " + originalError.message)
             try {
-                val body = getJson("/api/album", "url=" + enc(archiveUrl))
+                val body = getJson("/api/album", "url=" + enc(url))
                 json.decodeFromString(KhiAlbum.serializer(), body)
             } catch (fallbackError: Exception) {
                 combineFailures("KHInsider album", originalError, fallbackError)
@@ -143,15 +142,20 @@ class KhiClient(
         } catch (originalError: Exception) {
             AppLog.w("KHI", "Original archive track page failed; trying companion API: " + originalError.message)
             try {
-                val body = getJson("/api/resolve", "url=" + enc(archiveUrl))
+                val body = getJson("/api/resolve", "url=" + enc(trackUrl))
                 json.decodeFromString(KhiResolve.serializer(), body)
             } catch (fallbackError: Exception) {
                 combineFailures("KHInsider track resolve", originalError, fallbackError)
             }
         }
 
-        if (resolved.urlFor("mp3") == null && resolved.urlFor("flac") == null && resolved.directUrl == null) {
-            throw IllegalStateException("KHInsider did not return a playable MP3 or FLAC URL.")
+        val playable = listOfNotNull(resolved.urlFor("mp3"), resolved.urlFor("flac"), resolved.directUrl)
+            .firstOrNull { candidate ->
+                val scheme = runCatching { URI(candidate).scheme?.lowercase() }.getOrNull()
+                scheme == "http" || scheme == "https"
+            }
+        if (playable == null) {
+            throw IllegalStateException("KHInsider did not return a valid HTTP MP3 or FLAC URL.")
         }
         resolveCache[archiveUrl] = CachedResolve(resolved, now)
         return resolved
