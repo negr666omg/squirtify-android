@@ -79,7 +79,7 @@ class ParsingTest {
         val khi = KhiClient(okhttp3.OkHttpClient())
         val original = "https://nu.vgmtreasurechest.com/x/cover.jpg"
         assertEquals(original, khi.imageUrl(original))
-        assertEquals(original, khi.imageUrl(null) ?: original)
+        assertNull(khi.imageUrl(null))
         val oldProxy = "https://khinsider.squid.wtf/api/image?url=" +
             java.net.URLEncoder.encode(original, "UTF-8")
         assertEquals(original, khi.imageUrl(oldProxy))
