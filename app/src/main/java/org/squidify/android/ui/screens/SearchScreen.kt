@@ -100,7 +100,7 @@ fun SearchScreen(
         khiPage = 1
         khiTotal = null
         if (q.isBlank()) {
-            artists = null; albums = null; songs = null; khiAlbums = null; khiTracks = emptyList(); khiError = null; khiTrackTotal = null; khiTrackError = null
+            artists = null; albums = null; songs = null; khiAlbums = null; khiTracks = emptyList(); khiError = null; khiTrackTotal = null; khiTrackError = null; khiTrackTotal = null; khiTrackError = null
             return
         }
         searching = true
