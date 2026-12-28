@@ -1339,7 +1339,8 @@ class PlayerManager(
             .setCache(cache)
             .setUpstreamDataSourceFactory(
                 DefaultHttpDataSource.Factory()
-                    .setUserAgent("Squirtify/1.7.3")
+                    .setUserAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+                    .setDefaultRequestProperties(mapOf("Referer" to "https://downloads.khinsider.com/"))
                     .setConnectTimeoutMs(15_000)
                     .setReadTimeoutMs(30_000)
                     .setAllowCrossProtocolRedirects(true),
