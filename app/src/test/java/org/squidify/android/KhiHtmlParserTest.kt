@@ -42,6 +42,38 @@ class KhiHtmlParserTest {
     }
 
     @Test
+    fun parsesDedicatedSongSearchResults() {
+        val html = """
+            <html><body>
+              <div id="pageContent">
+                <p>Found 1 matching songs.</p>
+                <table class="albumList">
+                  <tr><th>Album</th><th>Song</th></tr>
+                  <tr>
+                    <td>1</td>
+                    <td><a href="/game-soundtracks/album/ocarina-of-time/01-title-theme">Title Theme</a></td>
+                    <td>2:18</td>
+                  </tr>
+                </table>
+              </div>
+            </body></html>
+        """.trimIndent()
+
+        val result = KhiHtmlParser.parseSearch(
+            html,
+            "https://downloads.khinsider.com/search?search=title&type=song",
+            "song",
+        )
+
+        assertEquals(1, result.totalMatches)
+        assertEquals(1, result.totalTrackMatches)
+        assertEquals(1, result.tracks.size)
+        assertEquals("Title Theme", result.tracks.single().title)
+        assertEquals("Ocarina Of Time", result.tracks.single().albumName)
+        assertTrue(result.tracks.single().url.endsWith("/01-title-theme"))
+    }
+
+    @Test
     fun parsesOriginalArchiveAlbumTrackTableAndFormats() {
         val html = """
             <html><body>
