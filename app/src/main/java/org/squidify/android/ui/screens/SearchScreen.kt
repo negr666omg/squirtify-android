@@ -44,6 +44,7 @@ import org.squidify.android.App
 import org.squidify.android.data.Album
 import org.squidify.android.data.Artist
 import org.squidify.android.data.KhiAlbumSummary
+import org.squidify.android.data.KhiTrackSummary
 import org.squidify.android.data.Song
 import org.squidify.android.player.PlayerSong
 import org.squidify.android.ui.components.ArtistRow
@@ -74,6 +75,7 @@ fun SearchScreen(
     var albums by remember { mutableStateOf<List<Album>?>(null) }
     var songs by remember { mutableStateOf<List<Song>?>(null) }
     var khiAlbums by remember { mutableStateOf<List<KhiAlbumSummary>?>(null) }
+    var khiTracks by remember { mutableStateOf<List<KhiTrackSummary>>(emptyList()) }
     var khiTotal by remember { mutableStateOf<Int?>(null) }
     var khiPage by remember { mutableStateOf(1) }
     var khiLoadingMore by remember { mutableStateOf(false) }
@@ -96,7 +98,7 @@ fun SearchScreen(
         khiPage = 1
         khiTotal = null
         if (q.isBlank()) {
-            artists = null; albums = null; songs = null; khiAlbums = null; khiError = null
+            artists = null; albums = null; songs = null; khiAlbums = null; khiTracks = emptyList(); khiError = null
             return
         }
         searching = true
@@ -116,15 +118,18 @@ fun SearchScreen(
                 try {
                     val res = graph.khi.searchAlbums(q, page = 1)
                     khiAlbums = res.items
+                    khiTracks = res.tracks
                     khiTotal = res.totalMatches
                     khiError = null
                 } catch (e: Exception) {
                     khiAlbums = emptyList()
+                    khiTracks = emptyList()
                     khiTotal = null
                     khiError = e.message
                 }
             } else {
                 khiAlbums = null
+                khiTracks = emptyList()
                 khiTotal = null
             }
             searching = false
@@ -145,9 +150,12 @@ fun SearchScreen(
                     existing.none { it.url == cand.url }
                 }
                 khiAlbums = existing + fresh
+                val existingTracks = khiTracks
+                khiTracks = existingTracks + res.tracks.filter { candidate -> existingTracks.none { it.url == candidate.url } }
                 khiPage = next
                 khiTotal = res.totalMatches
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                khiError = e.message
             } finally {
                 khiLoadingMore = false
             }
@@ -257,9 +265,9 @@ fun SearchScreen(
                 }
                 when {
                     khiAlbums == null -> item { LoadingShelf(height = 80.dp) }
-                    khiAlbums!!.isEmpty() -> item {
+                    khiAlbums!!.isEmpty() && khiTracks.isEmpty() -> item {
                         Text(
-                            text = khiError?.let { "KHInsider unavailable: $it" } ?: "No matching albums",
+                            text = khiError?.let { "KHInsider unavailable: $it" } ?: "No matching albums or tracks",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -287,6 +295,36 @@ fun SearchScreen(
                                 SeeAllRow(
                                     label = if (khiLoadingMore) "Loading more…" else "Load more (${list.size} / $khiTotal)",
                                 ) { loadMoreKhi() }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (settings.khiEnabled && source != SearchSource.SQUIDIFY && khiTracks.isNotEmpty()) {
+                item {
+                    SectionHeader(
+                        title = "KHInsider tracks",
+                        actionLabel = "${khiTracks.size} tracks",
+                        onAction = null,
+                    )
+                }
+                items(khiTracks.size, key = { "khi-track-${khiTracks[it].url}" }) { i ->
+                    val track = khiTracks[i]
+                    KhiTrackRow(track = track) {
+                        scope.launch {
+                            try {
+                                val song = PlayerSong.fromKhi(
+                                    track.albumName,
+                                    track.title,
+                                    track.url,
+                                    track.duration,
+                                    graph.khi.imageUrl(track.coverUrl),
+                                )
+                                val resolved = graph.player.resolveKhiQueue(listOf(song))
+                                graph.player.play(resolved)
+                            } catch (e: Exception) {
+                                khiError = e.message
                             }
                         }
                     }
@@ -388,6 +426,45 @@ private fun SeeAllRow(label: String, onClick: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
+    }
+}
+
+/** Search result row for an individual KHInsider song. */
+@Composable
+private fun KhiTrackRow(track: KhiTrackSummary, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoverArt(
+            url = App.graph().khi.imageUrl(track.coverUrl),
+            modifier = Modifier
+                .width(56.dp)
+                .aspectRatio(1f),
+            corner = 7.dp,
+            contentDescription = track.albumName,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOfNotNull(track.albumName.takeIf { it.isNotBlank() }, track.duration, "KHInsider")
+                    .joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
