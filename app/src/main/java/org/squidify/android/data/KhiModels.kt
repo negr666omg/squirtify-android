@@ -6,6 +6,17 @@ import kotlinx.serialization.Serializable
 data class KhiSearch(
     val items: List<KhiAlbumSummary> = emptyList(),
     val totalMatches: Int? = null,
+    val tracks: List<KhiTrackSummary> = emptyList(),
+)
+
+@kotlinx.serialization.Serializable
+data class KhiTrackSummary(
+    val title: String = "",
+    val url: String = "",
+    val albumName: String = "",
+    val albumUrl: String = "",
+    val duration: String? = null,
+    val coverUrl: String? = null,
 )
 
 @Serializable
