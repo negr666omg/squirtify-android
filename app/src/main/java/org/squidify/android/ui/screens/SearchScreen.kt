@@ -179,7 +179,8 @@ fun SearchScreen(
                     if (query.isNotEmpty()) {
                         IconButton(onClick = {
                             query = ""
-                            artists = null; albums = null; songs = null; khiAlbums = null
+                            searchJob?.cancel()
+                            artists = null; albums = null; songs = null; khiAlbums = null; khiTracks = emptyList(); khiError = null
                         }) { Icon(Icons.Filled.Close, "Clear") }
                     }
                 },
