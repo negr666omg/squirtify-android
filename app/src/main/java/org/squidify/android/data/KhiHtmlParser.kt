@@ -224,7 +224,7 @@ internal object KhiHtmlParser {
     private fun labelValue(text: String, label: String): String? {
         val escaped = Regex.escape(label)
         val match = Regex(
-            escaped + ":\\\\s*(.+?)(?=\\\\s+(?:Year|Date Added|Album type|Uploaded by|Total Filesize|Number of Files|Published by|Catalog Number):|$)",
+            escaped + ":\\s*(.+?)(?=\\s+(?:Year|Date Added|Album type|Uploaded by|Total Filesize|Number of Files|Published by|Catalog Number):|$)",
             RegexOption.IGNORE_CASE,
         ).find(text) ?: return null
         return match.groupValues.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
@@ -273,7 +273,7 @@ internal object KhiHtmlParser {
             }
 
     private fun parseSizeBytes(value: String): Long? {
-        val match = Regex("(\\\\d+(?:[.,]\\\\d+)?)\\\\s*(B|KB|MB|GB)", RegexOption.IGNORE_CASE)
+        val match = Regex("(\\d+(?:[.,]\\d+)?)\\s*(B|KB|MB|GB)", RegexOption.IGNORE_CASE)
             .find(value) ?: return null
         val amount = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
         val multiplier = when (match.groupValues[2].uppercase()) {
