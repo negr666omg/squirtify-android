@@ -7,6 +7,8 @@ data class KhiSearch(
     val items: List<KhiAlbumSummary> = emptyList(),
     val totalMatches: Int? = null,
     val tracks: List<KhiTrackSummary> = emptyList(),
+    val totalTrackMatches: Int? = null,
+    val trackError: String? = null,
 )
 
 @kotlinx.serialization.Serializable
