@@ -87,16 +87,35 @@ class KhiClient(
     suspend fun searchAlbums(query: String, page: Int = 1): KhiSearch {
         require(query.isNotBlank()) { "Search query is empty" }
         val safePage = page.coerceAtLeast(1)
-        val url = KhiHtmlParser.ORIGINAL_BASE + "/search?search=" + enc(query) + "&page=" + safePage
+        val albums = searchOriginalType(query, safePage, "album")
+        val songResults = try {
+            searchOriginalType(query, safePage, "song")
+        } catch (error: Exception) {
+            AppLog.w("KHI", "Song-name search failed: " + error.message)
+            KhiSearch(trackError = error.message ?: "Song search failed")
+        }
+        return albums.copy(
+            tracks = songResults.tracks,
+            totalTrackMatches = songResults.totalMatches ?: songResults.totalTrackMatches,
+            trackError = songResults.trackError,
+        )
+    }
+
+    private suspend fun searchOriginalType(query: String, page: Int, type: String): KhiSearch {
+        val url = KhiHtmlParser.ORIGINAL_BASE + "/search?search=" + enc(query) +
+            "&page=" + page + "&type=" + enc(type)
         return try {
-            KhiHtmlParser.parseSearch(getHtml(url), url)
+            KhiHtmlParser.parseSearch(getHtml(url), url, type)
         } catch (originalError: Exception) {
-            AppLog.w("KHI", "Original archive search failed; trying companion API: " + originalError.message)
+            AppLog.w("KHI", "Original " + type + " search failed; trying companion API: " + originalError.message)
             try {
-                val body = getJson("/api/search", "q=" + enc(query) + "&page=" + safePage)
+                val body = getJson(
+                    "/api/search",
+                    "q=" + enc(query) + "&page=" + page + "&type=" + enc(type),
+                )
                 json.decodeFromString(KhiSearch.serializer(), body)
             } catch (fallbackError: Exception) {
-                combineFailures("KHInsider search", originalError, fallbackError)
+                combineFailures("KHInsider " + type + " search", originalError, fallbackError)
             }
         }
     }
